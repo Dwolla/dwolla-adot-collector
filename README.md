@@ -32,6 +32,12 @@ in the region named by the `AWS_REGION` environment variable, signed with SigV4.
   `deployment.environment.name` resource attribute, unless the sending service already set one
 - grant the collector's IAM role `cloudwatch:PutMetricData`
 
+Both agent configs add the `cloud.availability_zone` resource attribute to application metrics, using a resource
+detection processor configured in the shared `/etc/availability-zone.yaml` that reads the ECS task metadata endpoint.
+An availability zone the application already set is kept, and outside ECS the attribute is left off. Traces and the
+collector's own metrics don't get it. Detection runs once at startup; if the endpoint fails then, the collector logs
+a warning and runs without the attribute until it restarts.
+
 Metrics are queryable with PromQL in CloudWatch Query Studio.
 
 The collector also publishes its own metrics on a localhost-only Prometheus endpoint (127.0.0.1:18888) and scrapes them
