@@ -2,21 +2,23 @@
 # The Prometheus format carries no units (without_units keeps the names unchanged), so each otelcol_ metric's unit
 # is set by name here. A collector upgrade that adds otelcol_ metrics means extending this table;
 # test_self_metrics_all_have_units fails until it is.
-# The convert_gauge_to_sum statement is a deliberate one-off: the Prometheus format can't carry a non-monotonic
-# sum, so that one metric (an up-down counter) arrives as a gauge and is turned back into a sum.
+# The convert_gauge_to_sum statement restores the up-down counters: the Prometheus format can't carry a non-monotonic
+# sum, so each arrives as a gauge and is turned back into the non-monotonic sum it is pushed as. An upgrade that adds an
+# up-down counter (sum, monotonic: false in its component's metadata.yaml) means extending that statement too.
 metric_statements:
   - context: metric
     statements:
       - set(unit, "{batches}") where IsMatch(name, "^otelcol_exporter_queue_(capacity|size)$")
-      - set(unit, "{datapoints}") where IsMatch(name, "^otelcol_(exporter_enqueue_failed|exporter_send_failed|exporter_sent|processor_accepted|receiver_accepted|receiver_failed|receiver_refused)_metric_points$")
-      - set(unit, "{spans}") where IsMatch(name, "^otelcol_(exporter_enqueue_failed|exporter_send_failed|exporter_sent|processor_accepted|receiver_accepted|receiver_failed|receiver_refused)_spans$")
+      - set(unit, "{datapoints}") where IsMatch(name, "^otelcol_(exporter_enqueue_failed|exporter_send_failed|exporter_sent|processor_memory_limiter_(accepted|refused)|receiver_accepted|receiver_failed|receiver_refused)_metric_points$")
+      - set(unit, "{spans}") where IsMatch(name, "^otelcol_(exporter_enqueue_failed|exporter_send_failed|exporter_sent|processor_memory_limiter_(accepted|refused)|receiver_accepted|receiver_failed|receiver_refused)_spans$")
       - set(unit, "s") where IsMatch(name, "^otelcol_process_(cpu_seconds|uptime)$")
       - set(unit, "By") where IsMatch(name, "^otelcol_process_(memory_rss|runtime_heap_alloc_bytes|runtime_total_alloc_bytes|runtime_total_sys_memory_bytes)$")
-      - set(unit, "{units}") where IsMatch(name, "^otelcol_(exporter_queue|processor_batch)_batch_send_size$")
+      - set(unit, "{units}") where name == "otelcol_processor_batch_batch_send_size"
+      - set(unit, "{requests}") where name == "otelcol_exporter_in_flight_requests"
       - set(unit, "{combinations}") where name == "otelcol_processor_batch_metadata_cardinality"
       - set(unit, "{times}") where IsMatch(name, "^otelcol_processor_batch_(batch_size|timeout)_trigger_send$")
       - set(unit, "{items}") where IsMatch(name, "^otelcol_processor_(incoming|outgoing)_items$")
-      - set(unit, "1") where name == "otelcol_processor_probabilistic_sampler_count_traces_sampled"
+      - set(unit, "1") where IsMatch(name, "^otelcol_processor_probabilistic_sampler_count_(spans_processed|traces_sampled)$")
       - set(unit, "ms") where IsMatch(name, "^otelcol_(loadbalancer_backend_latency|processor_tail_sampling_sampling_decision_timer_latency)$")
       - set(unit, "{outcomes}") where name == "otelcol_loadbalancer_backend_outcome"
       - set(unit, "{updates}") where name == "otelcol_loadbalancer_num_backend_updates"
@@ -28,4 +30,4 @@ metric_statements:
       - set(unit, "{executions}") where name == "otelcol_processor_tail_sampling_sampling_policy_execution_count"
       - set(unit, "µs") where name == "otelcol_processor_tail_sampling_sampling_policy_execution_time_sum"
       - set(unit, "s") where IsMatch(name, "^otelcol_processor_tail_sampling_sampling_(late_span_age|trace_removal_age)$")
-      - convert_gauge_to_sum("cumulative", false) where name == "otelcol_processor_batch_metadata_cardinality"
+      - convert_gauge_to_sum("cumulative", false) where IsMatch(name, "^otelcol_(exporter_in_flight_requests|processor_batch_metadata_cardinality)$")

@@ -12,3 +12,5 @@ readers:
           port: 18888
           without_type_suffix: true
           without_units: true
+          # keep the otel_scope_* labels: prometheus/self rebuilds each metric's instrumentation scope from them
+          without_scope_info: false

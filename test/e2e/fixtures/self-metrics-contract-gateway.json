@@ -1,13 +1,14 @@
 {
   "metrics": {
-    "otelcol_exporter_queue_batch_send_size": {
+    "otelcol_exporter_in_flight_requests": {
       "aggregationTemporality": 2,
       "dataPointAttributeKeys": [
+        "data_type",
         "exporter"
       ],
       "isMonotonic": null,
-      "type": "histogram",
-      "unit": "{units}"
+      "type": "sum",
+      "unit": "{requests}"
     },
     "otelcol_exporter_queue_capacity": {
       "aggregationTemporality": null,
@@ -29,28 +30,13 @@
       "type": "gauge",
       "unit": "{batches}"
     },
-    "otelcol_exporter_send_failed_metric_points": {
-      "aggregationTemporality": 2,
-      "dataPointAttributeKeys": [
-        "exporter"
-      ],
-      "isMonotonic": true,
-      "type": "sum",
-      "unit": "{datapoints}"
-    },
-    "otelcol_exporter_send_failed_spans": {
-      "aggregationTemporality": 2,
-      "dataPointAttributeKeys": [
-        "exporter"
-      ],
-      "isMonotonic": true,
-      "type": "sum",
-      "unit": "{spans}"
-    },
     "otelcol_exporter_sent_metric_points": {
       "aggregationTemporality": 2,
       "dataPointAttributeKeys": [
-        "exporter"
+        "exporter",
+        "server.address",
+        "server.port",
+        "url.path"
       ],
       "isMonotonic": true,
       "type": "sum",
@@ -59,7 +45,10 @@
     "otelcol_exporter_sent_spans": {
       "aggregationTemporality": 2,
       "dataPointAttributeKeys": [
-        "exporter"
+        "exporter",
+        "server.address",
+        "server.port",
+        "url.path"
       ],
       "isMonotonic": true,
       "type": "sum",
@@ -107,24 +96,6 @@
       "type": "sum",
       "unit": "s"
     },
-    "otelcol_processor_accepted_metric_points": {
-      "aggregationTemporality": 2,
-      "dataPointAttributeKeys": [
-        "processor"
-      ],
-      "isMonotonic": true,
-      "type": "sum",
-      "unit": "{datapoints}"
-    },
-    "otelcol_processor_accepted_spans": {
-      "aggregationTemporality": 2,
-      "dataPointAttributeKeys": [
-        "processor"
-      ],
-      "isMonotonic": true,
-      "type": "sum",
-      "unit": "{spans}"
-    },
     "otelcol_processor_batch_batch_send_size": {
       "aggregationTemporality": 2,
       "dataPointAttributeKeys": [
@@ -161,6 +132,24 @@
       "isMonotonic": true,
       "type": "sum",
       "unit": "{items}"
+    },
+    "otelcol_processor_memory_limiter_accepted_metric_points": {
+      "aggregationTemporality": 2,
+      "dataPointAttributeKeys": [
+        "processor"
+      ],
+      "isMonotonic": true,
+      "type": "sum",
+      "unit": "{datapoints}"
+    },
+    "otelcol_processor_memory_limiter_accepted_spans": {
+      "aggregationTemporality": 2,
+      "dataPointAttributeKeys": [
+        "processor"
+      ],
+      "isMonotonic": true,
+      "type": "sum",
+      "unit": "{spans}"
     },
     "otelcol_processor_outgoing_items": {
       "aggregationTemporality": 2,

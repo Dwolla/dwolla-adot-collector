@@ -66,6 +66,30 @@ def attributes_of(span):
     return {a["key"]: next(iter(a["value"].values())) for a in span.get("attributes", [])}
 
 
+def test_a_span_without_a_status_code_does_not_gain_one(fake_xray, e2e_out):
+    """transform/status-code-is-int only converts a status code that is there: setting a missing one would write an
+    empty attribute, which marks the span as an HTTP call with status 0."""
+    trace = TraceBuilder(seed=14).trace(spans=1)
+    with Compose("agent-gateway.yaml", env(fake_xray, e2e_out, INTERIM_TRACE_SAMPLING_PERCENT="100")) as c:
+        c.up()
+        send_traces(c.port("agent", 55681), [trace])
+        gw1, gw2 = kept_by_gateways(e2e_out, {trace.trace_id})
+    (span,) = {**gw1, **gw2}[trace.trace_id]
+    assert "http.response.status_code" not in {a["key"] for a in span.get("attributes", [])}
+
+
+def test_a_non_numeric_status_code_passes_through_unchanged(fake_xray, e2e_out):
+    """Int() yields nil for a string that isn't a number; setting that would replace the original with an empty
+    attribute."""
+    trace = TraceBuilder(seed=15).trace(spans=1, root_attrs={"http.response.status_code": "not-a-number"})
+    with Compose("agent-gateway.yaml", env(fake_xray, e2e_out, INTERIM_TRACE_SAMPLING_PERCENT="100")) as c:
+        c.up()
+        send_traces(c.port("agent", 55681), [trace])
+        gw1, gw2 = kept_by_gateways(e2e_out, {trace.trace_id})
+    (span,) = {**gw1, **gw2}[trace.trace_id]
+    assert attributes_of(span)["http.response.status_code"] == "not-a-number"
+
+
 def test_both_agent_configs_transform_spans_identically(fake_xray, e2e_out):
     """The gateway agent applies the same span transforms as the default config: the same trace sent to both comes out
     with the same span attributes."""
