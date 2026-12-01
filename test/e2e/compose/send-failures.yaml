@@ -1,0 +1,53 @@
+# Both agent configs with trace exporters that fail, and their self-metrics (scraped every 2 s) exported to a sink:
+# - direct (the default config): otlphttp/xray posts to a fake X-Ray that answers every trace post with an error.
+# - routing (the gateway-routing config): no gateway exists, so gateway.otel.internal never resolves and the
+#   loadbalancing exporter has no backend to route to. Its retries are cut to 5 s (from the 5 min default) so the
+#   failure is reported within the test; the retry duration doesn't change how the failure is recorded.
+x-otelcol: &otelcol
+  image: ${OTELCOL_IMAGE:-dwolla/otel-collector:latest}
+x-env: &env
+  - AWS_REGION=us-west-2
+  - AWS_ACCESS_KEY_ID=test
+  - AWS_SECRET_ACCESS_KEY=test
+  - DWOLLA_ENV=Test
+  - INTERIM_TRACE_SAMPLING_PERCENT=100
+services:
+  direct:
+    <<: *otelcol
+    command:
+      - --config=/etc/otel-config.yaml
+      - --config=/fixtures/fast-self-metrics.yaml
+      - --set=exporters.otlphttp/xray.traces_endpoint=http://host.docker.internal:${FAKE_XRAY_PORT}/v1/traces
+      - --set=exporters.otlphttp/cloudwatch.metrics_endpoint=http://sink:4318/v1/metrics
+    environment: *env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "../fixtures:/fixtures:ro"
+    ports:
+      - "127.0.0.1::55681"
+    depends_on:
+      - sink
+  routing:
+    <<: *otelcol
+    command:
+      - --config=/etc/otel-agent-gateway.yaml
+      - --config=/fixtures/fast-self-metrics.yaml
+      - --set=exporters.loadbalancing.retry_on_failure.max_elapsed_time=5s
+      - --set=exporters.otlphttp/cloudwatch.metrics_endpoint=http://sink:4318/v1/metrics
+    environment: *env
+    volumes:
+      - "../fixtures:/fixtures:ro"
+    ports:
+      - "127.0.0.1::55681"
+    depends_on:
+      - sink
+  sink:
+    <<: *otelcol
+    command:
+      - --config=/fixtures/sink.yaml
+    environment:
+      - SINK_NAME=sink
+    volumes:
+      - "../fixtures:/fixtures:ro"
+      - "${E2E_OUT}:/out"
