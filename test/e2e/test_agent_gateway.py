@@ -8,6 +8,11 @@ def env(fake_xray, e2e_out, **extra):
     return {"FAKE_XRAY_PORT": str(fake_xray.port), "E2E_OUT": str(e2e_out), **extra}
 
 
+def kept_by_direct_agent(e2e_out, expected_ids, settle_s=8):
+    time.sleep(settle_s)
+    return {k: v for k, v in Sink(e2e_out, "direct").spans_by_trace().items() if k in expected_ids}
+
+
 def kept_by_gateways(e2e_out, expected_ids, settle_s=8):
     time.sleep(settle_s)
     sinks = [Sink(e2e_out, "gw-1").spans_by_trace(), Sink(e2e_out, "gw-2").spans_by_trace()]
@@ -37,8 +42,8 @@ def test_direct_and_gateway_agents_keep_the_same_traces(fake_xray, e2e_out):
         send_traces(c.port("agent", 55681), traces)
         send_traces(c.port("agent-direct", 55681), traces)
         gw1, gw2 = kept_by_gateways(e2e_out, {t.trace_id for t in traces})
+        via_direct = set(kept_by_direct_agent(e2e_out, {t.trace_id for t in traces}))
     via_gateway = set(gw1) | set(gw2)
-    via_direct = set(fake_xray.segments_by_trace()) & {t.trace_id for t in traces}
     assert 150 <= len(via_gateway) <= 250, len(via_gateway)
     assert via_gateway == via_direct
 
@@ -62,22 +67,26 @@ def attributes_of(span):
 
 
 def test_both_agent_configs_transform_spans_identically(fake_xray, e2e_out):
-    """The gateway agent applies the same span transforms as the default config. (The default config's output arrives
-    as X-Ray segments, a different shape, so this pins the gateway path to the transforms the default config defines.)"""
+    """The gateway agent applies the same span transforms as the default config: the same trace sent to both comes out
+    with the same span attributes."""
     trace = TraceBuilder(seed=13).trace(spans=1, root_attrs={
         "client.http.uri": "https://example.com/x", "client.http.method": "GET", "http.status_code": "200",
         "peer.service": "foo!bar"})
     with Compose("agent-gateway.yaml", env(fake_xray, e2e_out, INTERIM_TRACE_SAMPLING_PERCENT="100")) as c:
         c.up()
         send_traces(c.port("agent", 55681), [trace])
+        send_traces(c.port("agent-direct", 55681), [trace])
         gw1, gw2 = kept_by_gateways(e2e_out, {trace.trace_id})
-    (span,) = {**gw1, **gw2}[trace.trace_id]
-    attrs = attributes_of(span)
+        direct = kept_by_direct_agent(e2e_out, {trace.trace_id}, settle_s=0)
+    (via_gateway,) = {**gw1, **gw2}[trace.trace_id]
+    (via_direct,) = direct[trace.trace_id]
+    attrs = attributes_of(via_gateway)
     assert attrs["url.full"] == "https://example.com/x"
     assert attrs["http.request.method"] == "GET"
-    status = next(a["value"] for a in span["attributes"] if a["key"] == "http.response.status_code")
+    status = next(a["value"] for a in via_gateway["attributes"] if a["key"] == "http.response.status_code")
     assert status == {"intValue": "200"}  # transform/status-code-is-int; OTLP/JSON writes int64 as a string
     assert attrs["peer.service"] == "foo:bar"
     assert attrs["deployment.environment.name"] == "Test"
     assert not {"client.http.uri", "client.http.method", "http.status_code"} & attrs.keys()
-    assert "linked_trace_ids" not in attrs  # link extraction belongs in front of awsxray only
+    assert "linked_trace_ids" not in attrs
+    assert attributes_of(via_direct) == attrs
