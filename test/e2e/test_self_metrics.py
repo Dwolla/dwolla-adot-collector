@@ -40,8 +40,10 @@ EXPORT_INTERVAL_S = 60
 DECISION_WAIT_S = 30
 # The sampler checks for due decisions on a one-second tick, so a span sent this long after the wait is late.
 LATE_SPAN_MARGIN_S = 5
-# 30 traces of 3 spans in one request: more than batch/traces' send_batch_size (50) at once, so a batch is sent by size
+# 30 traces of 3 spans in one request
 TRACE_COUNT = 30
+# 200 traces of 3 spans in one request: more than batch/traces' send_batch_size (512) at once, so a batch is sent by size
+SIZE_TRIGGER_TRACE_COUNT = 200
 SECOND_CYCLE_METRIC = "otelcol_exporter_sent_metric_points"
 APPLICATION_GAUGE = "e2e_application_gauge"
 STABLE_RESOURCE_ATTRIBUTES = ("service.name", "deployment.environment.name", "com.dwolla.otel.collector.role")
@@ -61,6 +63,7 @@ class Config:
     decides_traces: bool = False
     wait_extra_s: int = 0
     generation_required: frozenset = frozenset()
+    trace_count: int = TRACE_COUNT
 
 
 SPAN_FLOW = frozenset({
@@ -78,7 +81,8 @@ GATEWAY_ONLY = frozenset({
 })
 CONFIGS = [
     Config("default", "agent-self-metrics.yaml", "agent", 55681, FIXTURES / "self-metrics-contract.json",
-           generation_required=SPAN_FLOW | {"otelcol_processor_batch_batch_size_trigger_send"}),
+           generation_required=SPAN_FLOW | {"otelcol_processor_batch_batch_size_trigger_send"},
+           trace_count=SIZE_TRIGGER_TRACE_COUNT),
     Config("agent-gateway", "agent-gateway-self-metrics.yaml", "agent", 55681,
            FIXTURES / "self-metrics-contract-agent-gateway.json",
            generation_required=SPAN_FLOW | AGENT_GATEWAY_ONLY),
@@ -195,7 +199,7 @@ def drive_collector(config, compose, sink):
     compose.up()
     builder = TraceBuilder(seed=1)
     port = compose.port(config.service, config.otlp_port)
-    traces = [builder.trace(spans=3, error=config.error_traces and i % 5 == 0) for i in range(TRACE_COUNT)]
+    traces = [builder.trace(spans=3, error=config.error_traces and i % 5 == 0) for i in range(config.trace_count)]
     send_traces(port, traces)
     if config.decides_traces:
         # Once the decisions are made, a further span of each trace is a late span: the sampler answers it from its

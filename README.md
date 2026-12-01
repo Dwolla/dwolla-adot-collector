@@ -14,7 +14,7 @@ This distribution builds upon the AWS Distro for OpenTelemetry (ADOT) by adding:
 
 ### The Link Extractor Problem
 
-AWS X-Ray does not natively support OpenTelemetry's [span links](https://opentelemetry.io/docs/concepts/signals/traces/#span-links) concept. When traces reference other traces via links, this relationship is lost when exported to X-Ray.
+The `awsxray` exporter does not support OpenTelemetry's [span links](https://opentelemetry.io/docs/concepts/signals/traces/#span-links) concept. When traces reference other traces via links, this relationship is lost when exported through it. The X-Ray OTLP endpoint (CloudWatch Transaction Search) stores links natively, so the configs that export through it (`/etc/otel-config.yaml` and `/etc/otel-gateway.yaml`) don't need link extraction. Only the `awsxray` fallback gateway (`/etc/otel-gateway-xray.yaml`) still uses the `linkextractor` processor.
 
 The `linkextractor` processor solves this by:
 - Extracting trace IDs from `span.links`
@@ -50,13 +50,18 @@ The image ships four configs. The default is the agent config; choose another by
 
 | Path | Role | Traces go to |
 |------|------|--------------|
-| `/etc/otel-config.yaml` (default) | Agent | X-Ray, through the `awsxray` exporter |
+| `/etc/otel-config.yaml` (default) | Agent | The X-Ray OTLP endpoint (CloudWatch Transaction Search), which must be on, as for `/etc/otel-gateway.yaml` |
 | `/etc/otel-agent-gateway.yaml` | Agent | The gateways, load-balanced by trace ID across the addresses `gateway.otel.internal` resolves to, on port 4317 |
 | `/etc/otel-gateway.yaml` | Gateway | The X-Ray OTLP endpoint (CloudWatch Transaction Search), after tail sampling |
 | `/etc/otel-gateway-xray.yaml` | Gateway | X-Ray, through the `awsxray` exporter, after tail sampling; use it only when Transaction Search is off, because the OTLP endpoint rejects traces then |
 
 Both gateway configs embed the same tail-sampling policy from `/etc/tail-sampling.yaml`. All four send metrics to
 CloudWatch as described above.
+
+The collector's IAM role needs a trace permission matching the config: `/etc/otel-config.yaml` and
+`/etc/otel-gateway.yaml` post to the X-Ray OTLP endpoint and need `xray:PutSpans`, while `/etc/otel-gateway-xray.yaml`
+uses the `awsxray` exporter and needs `xray:PutTraceSegments`. (`/etc/otel-agent-gateway.yaml` sends traces only to
+the gateways, so it needs neither.)
 
 The self-metrics pieces (the Prometheus pull receiver, the self processors, the `metrics/self` pipeline, and
 `service.telemetry.metrics`) live in [`self-metrics/`](self-metrics) and are baked into the image at
