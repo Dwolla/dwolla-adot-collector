@@ -1,0 +1,12 @@
+# Fans the fallback gateway's traces out to a sink as well as to awsxray, so a test can read the spans exactly as the
+# awsxray exporter receives them (the exporter drops some attributes when it writes a segment). The exporter list
+# replaces the config's (lists aren't merged), so it repeats awsxray.
+exporters:
+  otlphttp/sink:
+    traces_endpoint: http://sink:4318/v1/traces
+service:
+  pipelines:
+    traces:
+      exporters:
+        - awsxray
+        - otlphttp/sink

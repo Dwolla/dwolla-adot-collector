@@ -72,9 +72,10 @@ class Compose:
 
 
 class FakeXRay:
-    """Accepts PutTraceSegments (and OTLP metric posts) and records them."""
+    """Accepts PutTraceSegments (and OTLP metric posts) and records them. With trace_status, it instead answers every
+    trace post (PutTraceSegments or OTLP) with that HTTP status, unparsed, so an exporter's sends fail."""
 
-    def __init__(self):
+    def __init__(self, trace_status=None):
         self.requests = []
         self.metric_posts = 0
         self._lock = threading.Lock()
@@ -83,6 +84,11 @@ class FakeXRay:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if trace_status is not None and not self.path.startswith("/v1/metrics"):
+                    self.send_response(trace_status)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 with fake._lock:
                     if self.path.startswith("/v1/metrics"):
                         fake.metric_posts += 1

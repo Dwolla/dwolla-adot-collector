@@ -1,11 +1,11 @@
-# Use Go 1.24 to satisfy builder v0.142.0 toolchain requirement
-FROM golang:1.24-alpine AS builder
+# Go 1.26 (1.26.9 or later): the v0.166.0 components require it, and the image's GOTOOLCHAIN=local won't download one
+FROM golang:1.26-alpine AS builder
 
 # Install build dependencies
 RUN apk --update add ca-certificates git
 
-# Install the builder tool v0.142.0
-RUN go install go.opentelemetry.io/collector/cmd/builder@v0.142.0
+# Install the builder tool v0.166.0
+RUN go install go.opentelemetry.io/collector/cmd/builder@v0.166.0
 
 WORKDIR /build
 

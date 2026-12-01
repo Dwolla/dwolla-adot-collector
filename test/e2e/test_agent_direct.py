@@ -83,6 +83,24 @@ def test_span_links_arrive_intact_and_are_not_copied_into_an_attribute(e2e_out):
     assert "linked_trace_ids" not in attributes_of(span)
 
 
+def test_a_span_without_a_status_code_does_not_gain_one(e2e_out):
+    """transform/status-code-is-int only converts a status code that is there: setting a missing one would write an
+    empty attribute, which marks the span as an HTTP call with status 0."""
+    trace = TraceBuilder(seed=7).trace(spans=1)
+    kept = run_direct(e2e_out, [trace], env={"INTERIM_TRACE_SAMPLING_PERCENT": "100"})
+    (span,) = kept[trace.trace_id]
+    assert "http.response.status_code" not in {a["key"] for a in span.get("attributes", [])}
+
+
+def test_a_non_numeric_status_code_passes_through_unchanged(e2e_out):
+    """Int() yields nil for a string that isn't a number; setting that would replace the original with an empty
+    attribute."""
+    trace = TraceBuilder(seed=8).trace(spans=1, root_attrs={"http.response.status_code": "not-a-number"})
+    kept = run_direct(e2e_out, [trace], env={"INTERIM_TRACE_SAMPLING_PERCENT": "100"})
+    (span,) = kept[trace.trace_id]
+    assert attributes_of(span)["http.response.status_code"] == "not-a-number"
+
+
 def test_two_agents_agree_on_every_trace(e2e_out):
     """Roots go to one agent and children to another (a trace crossing tiers); each trace is kept whole or not at all."""
     builder = TraceBuilder(seed=4)

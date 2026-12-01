@@ -37,7 +37,9 @@ Metrics are queryable with PromQL in CloudWatch Query Studio.
 The collector also publishes its own metrics on a localhost-only Prometheus endpoint (127.0.0.1:18888) and scrapes them
 every 60 s into the same export path (a pull rather than a push, so stopping the collector exits cleanly), e.g.
 `otelcol_exporter_sent_spans` and `otelcol_exporter_send_failed_spans` (labeled by `exporter`),
-`otelcol_receiver_refused_spans`, and `otelcol_process_memory_rss`, with `service.name` `otelcol-custom`. Because
+`otelcol_receiver_refused_spans`, and `otelcol_process_memory_rss`, with `service.name` `otelcol-custom`.
+`otelcol_exporter_send_failed_spans` appears only after an exporter's first failed send, so alarms on it must treat
+no data as healthy and can't rely on `increase()` counting the first failures of a brand-new series. Because
 every collector sends these, every collector's IAM role needs `cloudwatch:PutMetricData`, even where no application
 sends metrics; without it, the collector logs a failed metrics export every minute. The scrape doesn't carry start
 times for cumulative metrics and CloudWatch requires them, so the `metricstarttime` processor sets each one to the
