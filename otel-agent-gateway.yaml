@@ -60,7 +60,7 @@ processors:
     trace_statements:
       - context: span
         statements:
-          - set(attributes["http.response.status_code"], Int(attributes["http.response.status_code"]))
+          - set(attributes["http.response.status_code"], Int(attributes["http.response.status_code"])) where attributes["http.response.status_code"] != nil
   transform/replace-exclamation-with-colon:
     trace_statements:
       - context: span

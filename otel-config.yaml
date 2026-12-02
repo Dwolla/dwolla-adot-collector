@@ -4,6 +4,10 @@ extensions:
   sigv4auth:
     service: monitoring
     region: ${env:AWS_REGION}
+  sigv4auth/xray:
+    # one sigv4auth instance signs for one service
+    service: xray
+    region: ${env:AWS_REGION}
 
 receivers:
   otlp:
@@ -25,8 +29,8 @@ processors:
       check_interval: 5s
   batch/traces:
     timeout: 5s
-    send_batch_size: 50 # spans (i.e. segments; X-Ray limits us to 50 segments per PutTraceSegments request)
-    send_batch_max_size: 50 # spans (i.e. segments; X-Ray limits us to 50 segments per PutTraceSegments request)
+    send_batch_size: 512
+    send_batch_max_size: 1024
   attributes:
     actions:
       - key: deployment.environment.name
@@ -60,19 +64,12 @@ processors:
     trace_statements:
       - context: span
         statements:
-          - set(attributes["http.response.status_code"], Int(attributes["http.response.status_code"]))
+          - set(attributes["http.response.status_code"], Int(attributes["http.response.status_code"])) where attributes["http.response.status_code"] != nil
   transform/replace-exclamation-with-colon:
     trace_statements:
       - context: span
         statements:
           - replace_pattern(attributes["peer.service"], "!", ":")
-  linkextractor:
-    attribute_name: "linked_trace_ids"
-  transform/flatten-linked-trace-ids:
-    trace_statements:
-      - context: span
-        statements:
-          - set(attributes["linked_trace_ids"], String(attributes["linked_trace_ids"]))
   probabilistic_sampler/interim:
     # Interim cost cap until traces go through the tail-sampling gateway. Keeps whole traces: the decision is a hash of
     # the trace ID, so every collector with the same hash_seed and percentage keeps or drops the same traces. Keep this
@@ -98,22 +95,10 @@ processors:
     send_batch_max_size: 1000 # the CloudWatch OTLP endpoint accepts at most 1,000 data points per request
 
 exporters:
-  awsxray:
-    max_retries: 8           # Increase from default 2
-    num_workers: 1           # limits burstiness in multi-collector fleet
-    indexed_attributes: # see https://github.com/Dwolla/dwolla-otel-natchez/blob/18be56bf5d4689700506211fbd01c128875012f1/dwolla-xray-annotations/src/test/scala/com/dwolla/tracing/XRayAnnotationsSpec.scala#L63-L69
-      - linked_trace_ids
-      - deployment.environment.name
-      - otel.resource.deployment.environment.name
-      - otel.resource.service.name
-      - com.dwolla.client.account.id
-      - com.dwolla.enduser.account.id
-      - com.dwolla.transaction.id
-      - com.dwolla.event-bus.message-handling-result
-      - com.dwolla.batch.job.name
-      - com.dwolla.batch.job.run.id
-      - com.dwolla.batch.partition.id
-      - com.dwolla.batch.unit.index
+  otlphttp/xray:
+    traces_endpoint: https://xray.${env:AWS_REGION}.amazonaws.com/v1/traces
+    auth:
+      authenticator: sigv4auth/xray
   otlphttp/cloudwatch:
     metrics_endpoint: https://monitoring.${env:AWS_REGION}.amazonaws.com/v1/metrics
     auth:
@@ -130,13 +115,11 @@ service:
         - attributes
         - transform/replace-exclamation-with-colon
         - transform/status-code-is-int
-        - linkextractor
-        - transform/flatten-linked-trace-ids
         # when we start using groupbytrace/tail_sampling, they must happen before batching
         - probabilistic_sampler/interim
         - batch/traces
       exporters:
-        - awsxray
+        - otlphttp/xray
     metrics:
       receivers:
         - otlp
@@ -151,6 +134,7 @@ service:
   extensions:
     - health_check
     - sigv4auth
+    - sigv4auth/xray
 
   telemetry:
     metrics: ${file:/etc/self-metrics/telemetry-metrics.yaml}

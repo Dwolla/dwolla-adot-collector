@@ -29,7 +29,7 @@ processors:
     trace_statements:
       - context: span
         statements:
-          - set(attributes["linked_trace_ids"], String(attributes["linked_trace_ids"]))
+          - set(attributes["linked_trace_ids"], String(attributes["linked_trace_ids"])) where attributes["linked_trace_ids"] != nil
   batch/traces:
     timeout: 5s
     send_batch_size: 50 # spans (i.e. segments; X-Ray limits us to 50 segments per PutTraceSegments request)
