@@ -97,6 +97,14 @@ exporters:
     # Reroute data to the remaining gateways when one dies (off by default in the loadbalancing exporter).
     retry_on_failure:
       enabled: true
+      # Keep every field explicit: the loadbalancing exporter's default retry config is all zeros, which retries
+      # immediately and forever (a spinning core and a flooded log while no gateway resolves). These are the
+      # collector's standard exporter retry defaults.
+      initial_interval: 5s
+      randomization_factor: 0.5
+      multiplier: 1.5
+      max_interval: 30s
+      max_elapsed_time: 300s
     sending_queue:
       enabled: true
       num_consumers: 10 # the exporter rejects a configured queue without explicit consumers
