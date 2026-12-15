@@ -32,11 +32,11 @@ validate: core
 	@for c in $(CONFIGS); do \
 	  if [ -f $$c ]; then \
 	    for regex in '\Afoo-batch\z' ''; do \
-	      echo "validate $$c (batch regex: '$$regex')"; \
+	      echo "validate $$c (batch regex: '$$regex'; keep regex '\Afoo-ci\z' only when the batch regex is non-empty)"; \
 	      docker run --rm -e AWS_REGION=us-west-2 -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e DWOLLA_ENV=Test \
 	        -e TAIL_SAMPLING_SPANS_PER_SEC=600 -e TAIL_SAMPLING_BASELINE_PERCENT=10 -e TAIL_SAMPLING_API_PERCENT=25 \
 	        -e TAIL_SAMPLING_NEW_TRACES_PER_SEC=100 -e TAIL_SAMPLING_BATCH_PERCENT=0.5 \
-	        $${regex:+-e TAIL_SAMPLING_BATCH_SERVICES_REGEX=$$regex} \
+	        $${regex:+-e TAIL_SAMPLING_BATCH_SERVICES_REGEX=$$regex -e TAIL_SAMPLING_KEEP_SERVICES_REGEX='\Afoo-ci\z'} \
 	        dwolla/otel-collector:latest validate --config=/etc/$$c || exit 1; \
 	    done; \
 	  fi; \

@@ -25,12 +25,23 @@ policies:
     status_code:
       status_codes:
         - ERROR
+  # Every trace of up to 1000 spans from the services named by TAIL_SAMPLING_KEEP_SERVICES_REGEX, uncapped: outside
+  # the composite, so no rate limit applies. Anchor the value (\A(svc-a|svc-b)\z): the regex is matched unanchored.
+  # The default \A\z matches no service. Never set it empty: an empty regex matches every service, and the gateway
+  # would then keep every trace uncapped.
+  - name: keep-services
+    type: string_attribute
+    string_attribute:
+      key: service.name
+      values:
+        - '${env:TAIL_SAMPLING_KEEP_SERVICES_REGEX:-\A\z}'
+      enabled_regex_matching: true
   - name: keep
     type: composite
     composite:
       # Set every TAIL_SAMPLING_* numeric value. An unset TAIL_SAMPLING_SPANS_PER_SEC resolves to 0 and the composite
-      # keeps nothing (error traces are still kept); an unset *_PERCENT keeps nothing from its own slice;
-      # TAIL_SAMPLING_NEW_TRACES_PER_SEC is only a sizing hint.
+      # keeps nothing (error traces and keep-service traces are still kept); an unset *_PERCENT keeps nothing from its
+      # own slice; TAIL_SAMPLING_NEW_TRACES_PER_SEC is only a sizing hint.
       # A value that is set but empty skips the default, so TAIL_SAMPLING_BATCH_SERVICES_REGEX must be unset or real.
       max_total_spans_per_second: ${env:TAIL_SAMPLING_SPANS_PER_SEC}
       policy_order:

@@ -76,26 +76,30 @@ example.
 | `TAIL_SAMPLING_BATCH_PERCENT` | Gateways | The share of batch-service traces kept from the batch slice |
 | `TAIL_SAMPLING_BASELINE_PERCENT` | Gateways | The share of all other traces kept from the baseline slice |
 | `TAIL_SAMPLING_BATCH_SERVICES_REGEX` | Gateways | The services treated as batch services |
+| `TAIL_SAMPLING_KEEP_SERVICES_REGEX` | Gateways | Services whose every trace is kept, uncapped |
 
-Gateways must set every `TAIL_SAMPLING_*` variable except the regex. An unset `TAIL_SAMPLING_SPANS_PER_SEC` resolves
-to 0, so the gateway keeps only error traces. An unset `*_PERCENT` keeps nothing from its own slice.
+Gateways must set every `TAIL_SAMPLING_*` variable except the two regexes. An unset `TAIL_SAMPLING_SPANS_PER_SEC`
+resolves to 0, so the gateway keeps only error traces and traces from keep services. An unset `*_PERCENT` keeps nothing
+from its own slice.
 
-`TAIL_SAMPLING_BATCH_SERVICES_REGEX` defaults to matching no service. Anchor the value, as in `\A(svc-a|svc-b)\z`,
-because the collector matches it unanchored.
+`TAIL_SAMPLING_BATCH_SERVICES_REGEX` and `TAIL_SAMPLING_KEEP_SERVICES_REGEX` default to matching no service. Anchor the
+value, as in `\A(svc-a|svc-b)\z`, because the collector matches it unanchored.
 
-Leave `INTERIM_TRACE_SAMPLING_PERCENT` and `TAIL_SAMPLING_BATCH_SERVICES_REGEX` unset, or set a real value; never set
-them empty. The collector applies a `${env:NAME:-default}` default only when `NAME` is absent. An empty
-`INTERIM_TRACE_SAMPLING_PERCENT=` becomes 0, so the agent drops every trace. An empty
+Leave `INTERIM_TRACE_SAMPLING_PERCENT`, `TAIL_SAMPLING_BATCH_SERVICES_REGEX`, and `TAIL_SAMPLING_KEEP_SERVICES_REGEX`
+unset, or set a real value; never set them empty. The collector applies a `${env:NAME:-default}` default only when
+`NAME` is absent. An empty `INTERIM_TRACE_SAMPLING_PERCENT=` becomes 0, so the agent drops every trace. An empty
 `TAIL_SAMPLING_BATCH_SERVICES_REGEX=` becomes an empty regex that matches every service, so the baseline slice keeps
-nothing.
+nothing. An empty `TAIL_SAMPLING_KEEP_SERVICES_REGEX=` matches every service, so the gateway keeps every trace
+uncapped.
 
 ### What the gateway keeps
 
 Traces over 1000 spans are dropped first, errors included. Every other trace that reaches the gateway with an error span
-is kept, uncapped and outside the slice budgets. Every remaining trace is checked against the slices in this order. The
-first slice whose rule keeps the trace decides: for the api, batch, and baseline slices that rule includes the
-percentage draw, so a trace that loses the draw moves on to the next slice. If the deciding slice is over its budget,
-the trace is dropped, not passed on:
+is kept, uncapped and outside the slice budgets. So is every trace from a service matched by
+`TAIL_SAMPLING_KEEP_SERVICES_REGEX`: it is kept after the oversized drop and before the slices. Every remaining trace is
+checked against the slices in this order. The first slice whose rule keeps the trace decides: for the api, batch, and
+baseline slices that rule includes the percentage draw, so a trace that loses the draw moves on to the next slice. If
+the deciding slice is over its budget, the trace is dropped, not passed on:
 
 | Slice | Matches | Share of `TAIL_SAMPLING_SPANS_PER_SEC` |
 |-------|---------|-----------------------------------------|
