@@ -27,14 +27,15 @@ policies:
         - ERROR
   # Every trace of up to 1000 spans from the services named by TAIL_SAMPLING_KEEP_SERVICES_REGEX, uncapped: outside
   # the composite, so no rate limit applies. Anchor the value (\A(svc-a|svc-b)\z): the regex is matched unanchored.
-  # The default \A\z matches no service. Never set it empty: an empty regex matches every service, and the gateway
-  # would then keep every trace uncapped.
+  # The default (?:[^\s\S]) matches nothing, not even an empty service name. Never set it empty: an empty regex
+  # matches every service, and the gateway would then keep every trace uncapped. The default isn't a bare [^\s\S]
+  # because env expansion would parse that as a YAML list.
   - name: keep-services
     type: string_attribute
     string_attribute:
       key: service.name
       values:
-        - '${env:TAIL_SAMPLING_KEEP_SERVICES_REGEX:-\A\z}'
+        - '${env:TAIL_SAMPLING_KEEP_SERVICES_REGEX:-(?:[^\s\S])}'
       enabled_regex_matching: true
   - name: keep
     type: composite
@@ -77,8 +78,9 @@ policies:
                   sampling_percentage: ${env:TAIL_SAMPLING_API_PERCENT}
         # Batch jobs mark each root span with com.dwolla.sampling.tier: structural roots are few and kept whole,
         # chunk roots are many and sampled at a low share. TAIL_SAMPLING_BATCH_SERVICES_REGEX must be anchored
-        # (\A(svc-a|svc-b)\z): the regex is matched unanchored. The default \A\z matches no service. Single quotes
-        # keep YAML from reading \A as an escape; ^$ can't be used because env expansion rejects a $ inside it.
+        # (\A(svc-a|svc-b)\z): the regex is matched unanchored. The default (?:[^\s\S]) matches nothing, not even an
+        # empty service name (an anchors-only default like \A\z would match one). Single quotes keep YAML from
+        # reading \s as an escape.
         - name: batch-structural
           type: and
           and:
@@ -88,7 +90,7 @@ policies:
                 string_attribute:
                   key: service.name
                   values:
-                    - '${env:TAIL_SAMPLING_BATCH_SERVICES_REGEX:-\A\z}'
+                    - '${env:TAIL_SAMPLING_BATCH_SERVICES_REGEX:-(?:[^\s\S])}'
                   enabled_regex_matching: true
               - name: tier-structural
                 type: string_attribute
@@ -105,7 +107,7 @@ policies:
                 string_attribute:
                   key: service.name
                   values:
-                    - '${env:TAIL_SAMPLING_BATCH_SERVICES_REGEX:-\A\z}'
+                    - '${env:TAIL_SAMPLING_BATCH_SERVICES_REGEX:-(?:[^\s\S])}'
                   enabled_regex_matching: true
               - name: batch-share
                 type: probabilistic
@@ -120,7 +122,7 @@ policies:
                 string_attribute:
                   key: service.name
                   values:
-                    - '${env:TAIL_SAMPLING_BATCH_SERVICES_REGEX:-\A\z}'
+                    - '${env:TAIL_SAMPLING_BATCH_SERVICES_REGEX:-(?:[^\s\S])}'
                   enabled_regex_matching: true
                   invert_match: true
               - name: baseline-share

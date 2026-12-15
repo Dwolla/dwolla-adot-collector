@@ -82,8 +82,9 @@ Gateways must set every `TAIL_SAMPLING_*` variable except the two regexes. An un
 resolves to 0, so the gateway keeps only error traces and traces from keep services. An unset `*_PERCENT` keeps nothing
 from its own slice.
 
-`TAIL_SAMPLING_BATCH_SERVICES_REGEX` and `TAIL_SAMPLING_KEEP_SERVICES_REGEX` default to matching no service. Anchor the
-value, as in `\A(svc-a|svc-b)\z`, because the collector matches it unanchored.
+`TAIL_SAMPLING_BATCH_SERVICES_REGEX` and `TAIL_SAMPLING_KEEP_SERVICES_REGEX` default to `(?:[^\s\S])`, which matches nothing,
+not even an empty service name. Anchor the value, as in `\A(svc-a|svc-b)\z`, because the collector matches it
+unanchored. Env expansion also parses the value as YAML, so wrap one that starts with `[` or `{` in `(?:...)`.
 
 Leave `INTERIM_TRACE_SAMPLING_PERCENT`, `TAIL_SAMPLING_BATCH_SERVICES_REGEX`, and `TAIL_SAMPLING_KEEP_SERVICES_REGEX`
 unset, or set a real value; never set them empty. The collector applies a `${env:NAME:-default}` default only when
