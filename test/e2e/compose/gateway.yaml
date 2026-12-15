@@ -18,6 +18,7 @@ services:
       - TAIL_SAMPLING_NEW_TRACES_PER_SEC
       - TAIL_SAMPLING_BATCH_PERCENT
       - TAIL_SAMPLING_BATCH_SERVICES_REGEX
+      - TAIL_SAMPLING_KEEP_SERVICES_REGEX
     volumes:
       - "../fixtures:/fixtures:ro"
     ports:

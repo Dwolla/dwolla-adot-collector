@@ -6,6 +6,7 @@ from conftest import Compose, Sink, TraceBuilder, send_traces, wait_until
 
 DECISION_WAIT_S = 30
 BATCH = "foo-batch"
+KEPT = "foo-ci"
 BASE_ENV = {
     "TAIL_SAMPLING_SPANS_PER_SEC": "600",
     "TAIL_SAMPLING_API_PERCENT": "100",
@@ -140,7 +141,36 @@ def test_error_traces_never_reach_the_composite(e2e_out):
     assert set(sink.spans_by_trace()) == {t["error"].trace_id}
     # sample_on_first_match stops at `errors`, so the composite never evaluates (or spends budget on) an error trace.
     # `errors` evaluates both traces (it keeps one, passes on the other); `keep` only ever sees the plain trace.
-    assert traces_evaluated_by_policy(sink) == {"drop-oversized": 2, "errors": 2, "keep": 1}
+    assert traces_evaluated_by_policy(sink) == {"drop-oversized": 2, "errors": 2, "keep-services": 1, "keep": 1}
+
+
+def test_keep_services_are_kept_without_any_budget(e2e_out):
+    t = crafted(seed=25)
+    kept_trace = TraceBuilder(seed=250).trace(service=KEPT)
+    lookalike = TraceBuilder(seed=251).trace(service=f"{KEPT}-api")
+    sink = run_gateway(e2e_out, [kept_trace, lookalike, t["plain"]], TAIL_SAMPLING_SPANS_PER_SEC="",
+                       TAIL_SAMPLING_BASELINE_PERCENT="100",
+                       TAIL_SAMPLING_KEEP_SERVICES_REGEX=rf"\A({KEPT}|bar-ci)\z")
+    kept = sink.spans_by_trace()
+    assert kept_trace.trace_id in kept
+    assert len(kept[kept_trace.trace_id]) == len(kept_trace.spans)
+    assert lookalike.trace_id not in kept       # anchored: a substring isn't a match
+    assert t["plain"].trace_id not in kept      # cap 0: the composite keeps nothing
+    assert top_level_policies(sink)[kept_trace.trace_id] == "keep-services"
+
+
+def test_keep_services_still_drops_oversized_traces(e2e_out):
+    oversized = TraceBuilder(seed=260).trace(service=KEPT, spans=1001)
+    sink = run_gateway(e2e_out, [oversized], TAIL_SAMPLING_KEEP_SERVICES_REGEX=rf"\A{KEPT}\z")
+    assert oversized.trace_id not in sink.spans_by_trace()
+
+
+def test_unset_keep_regex_keeps_nothing_extra(e2e_out):
+    plain_kept_service = TraceBuilder(seed=270).trace(service=KEPT)
+    error_control = TraceBuilder(seed=280).trace(error=True)  # proves traces reach the sink at all
+    sink = run_gateway(e2e_out, [plain_kept_service, error_control], TAIL_SAMPLING_SPANS_PER_SEC="",
+                       TAIL_SAMPLING_BASELINE_PERCENT="100")
+    assert set(sink.spans_by_trace()) == {error_control.trace_id}
 
 
 def test_self_metrics_carry_the_gateway_role(e2e_out):
