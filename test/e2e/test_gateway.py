@@ -144,6 +144,24 @@ def test_error_traces_never_reach_the_composite(e2e_out):
     assert traces_evaluated_by_policy(sink) == {"drop-oversized": 2, "errors": 2, "keep-services": 1, "keep": 1}
 
 
+def test_empty_service_name_is_not_kept_by_default(e2e_out):
+    t = crafted(seed=26)
+    unnamed = TraceBuilder(seed=261).trace(service="")
+    sink = run_gateway(e2e_out, [t["error"], unnamed], TAIL_SAMPLING_SPANS_PER_SEC="",
+                       TAIL_SAMPLING_BASELINE_PERCENT="0")
+    # The tail sampler matches resource attributes even when empty, so a default that matched "" would keep this.
+    assert set(sink.spans_by_trace()) == {t["error"].trace_id}
+
+
+def test_empty_service_name_is_not_a_batch_service_by_default(e2e_out):
+    unnamed = TraceBuilder(seed=271).trace(service="")
+    sink = run_gateway(e2e_out, [unnamed], TAIL_SAMPLING_BASELINE_PERCENT="100",
+                       TAIL_SAMPLING_BATCH_SERVICES_REGEX="",  # "" unsets it (Compose drops empty values): default applies
+                       TAIL_SAMPLING_KEEP_SERVICES_REGEX=r"\A(unrelated-service)\z")  # keep-services mustn't keep it
+    assert unnamed.trace_id in sink.spans_by_trace()  # baseline treats it as an ordinary trace
+    assert composite_policies(sink)[unnamed.trace_id] == "baseline"
+
+
 def test_keep_services_are_kept_without_any_budget(e2e_out):
     t = crafted(seed=25)
     kept_trace = TraceBuilder(seed=250).trace(service=KEPT)
