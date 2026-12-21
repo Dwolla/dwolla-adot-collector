@@ -1,4 +1,5 @@
 """The agent → gateway config (/etc/otel-agent-gateway.yaml)."""
+import json
 import time
 
 from conftest import Compose, Sink, TraceBuilder, send_traces, wait_until
@@ -55,6 +56,30 @@ def test_agent_starts_before_any_gateway_exists(fake_xray, e2e_out):
         send_traces(c.port("agent", 55681), traces)
         wait_until(lambda: len(set(Sink(e2e_out, "gw-1").spans_by_trace()) | set(Sink(e2e_out, "gw-2").spans_by_trace())) == 20,
                    timeout_s=30)
+
+
+def loadbalancing_retries(logs):
+    """The fields of every "Will retry" log line from the loadbalancing exporter's own retry (not its per-gateway
+    exporters'). A collector log line ends with its fields as a JSON object."""
+    fields = (json.loads(line[line.index("{"):]) for line in logs.splitlines() if "Will retry" in line)
+    return [f for f in fields if f.get("otelcol.component.id") == "loadbalancing"]
+
+
+def test_loadbalancing_retries_back_off_while_no_gateway_resolves(fake_xray, e2e_out):
+    """With no gateway in the ring, every export fails. The retry must wait between attempts rather than spin a CPU
+    core and flood the log."""
+    trace = TraceBuilder(seed=14).trace(spans=1)
+    with Compose("agent-gateway.yaml", env(fake_xray, e2e_out, INTERIM_TRACE_SAMPLING_PERCENT="100")) as c:
+        c.up("agent")  # gw-1 and gw-2 aren't running, so gateway.otel.internal doesn't resolve
+        send_traces(c.port("agent", 55681), [trace])
+        wait_until(lambda: loadbalancing_retries(c.logs("agent")), timeout_s=30)
+        time.sleep(10)
+        retries = loadbalancing_retries(c.logs("agent"))
+    immediate = [r for r in retries if r["interval"] == "0s"]
+    assert not immediate, f"{len(immediate)} of {len(retries)} retries had no backoff, e.g. {immediate[0]}"
+    # The standard backoff (5 s initial, x1.5, ±50% jitter) logs at most 4 retries in the ~11 s observed; an immediate
+    # retry logs thousands.
+    assert len(retries) <= 5, [r["interval"] for r in retries]
 
 
 def attributes_of(span):
