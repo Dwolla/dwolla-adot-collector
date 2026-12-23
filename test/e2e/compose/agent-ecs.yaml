@@ -1,6 +1,6 @@
 # Both agent configs as ECS-on-EC2 daemons: each reads the stub ECS task metadata endpoint, sends application metrics
-# to a sink instead of CloudWatch, and sends traces to the fake X-Ray (default config) or a gateway stand-in (gateway-
-# routing config). Start one agent per run.
+# to a sink instead of CloudWatch, and sends traces to the same sink instead of X-Ray (default config) or to a gateway
+# stand-in (gateway-routing config). Start one agent per run.
 x-otelcol: &otelcol
   image: ${OTELCOL_IMAGE:-dwolla/otel-collector:latest}
   extra_hosts:
@@ -24,7 +24,7 @@ services:
     <<: *otelcol
     command:
       - --config=/etc/otel-config.yaml
-      - --set=exporters.awsxray.endpoint=http://host.docker.internal:${FAKE_XRAY_PORT}
+      - --set=exporters.otlphttp/xray.traces_endpoint=http://sink:4318/v1/traces
       - --set=exporters.otlphttp/cloudwatch.metrics_endpoint=http://sink:4318/v1/metrics
     environment: *agent-env
     ports:
