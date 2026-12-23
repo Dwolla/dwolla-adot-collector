@@ -219,3 +219,21 @@ def send_traces(port, traces, spans_of=lambda t: t.spans):
                       headers={"Content-Type": "application/json"}, method="POST")
     with urlopen(request, timeout=10) as response:
         assert response.status == 200, response.status
+
+
+def send_metrics(port, service, gauges):
+    """Sends one OTLP request of int gauges, each a (name, value, attributes) data point at the current time."""
+    now = str(time.time_ns())
+    by_name = {}
+    for name, value, attributes in gauges:
+        by_name.setdefault(name, []).append({"timeUnixNano": now, "asInt": str(value),
+                                             "attributes": [_attr(k, v) for k, v in attributes.items()]})
+    payload = {"resourceMetrics": [
+        {"resource": {"attributes": [_attr("service.name", service)]},
+         "scopeMetrics": [{"scope": {"name": "e2e"},
+                           "metrics": [{"name": name, "gauge": {"dataPoints": points}}
+                                       for name, points in by_name.items()]}]}]}
+    request = Request(f"http://127.0.0.1:{port}/v1/metrics", data=json.dumps(payload).encode(),
+                      headers={"Content-Type": "application/json"}, method="POST")
+    with urlopen(request, timeout=10) as response:
+        assert response.status == 200, response.status
