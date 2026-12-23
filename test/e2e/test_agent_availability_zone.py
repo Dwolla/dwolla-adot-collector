@@ -12,8 +12,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from conftest import (Compose, FakeEcsTaskMetadata, FakeXRay, Sink, TraceBuilder, send_gauge, send_traces,
-                      wait_until)
+from conftest import Compose, FakeEcsTaskMetadata, Sink, TraceBuilder, send_gauge, send_traces, wait_until
 
 UNLABELED_GAUGE = "e2e_gauge_without_availability_zone"
 LABELED_GAUGE = "e2e_gauge_with_availability_zone"
@@ -24,12 +23,12 @@ APPLICATION_AVAILABILITY_ZONE = "us-west-2a"
 class AgentConfig:
     id: str
     service: str
-    traces_reach_gateway: bool
+    trace_sink: str
 
 
 CONFIGS = [
-    AgentConfig("default", "agent-direct", traces_reach_gateway=False),
-    AgentConfig("agent-gateway", "agent-gateway", traces_reach_gateway=True),
+    AgentConfig("default", "agent-direct", trace_sink="sink"),
+    AgentConfig("agent-gateway", "agent-gateway", trace_sink="gw"),
 ]
 
 
@@ -37,8 +36,7 @@ CONFIGS = [
 class AgentRun:
     config: AgentConfig
     gauge_resources: dict
-    trace_resource_attribute_keys: set
-    xray_segments: list
+    trace_resources: list
 
 
 def resource_of(sink, metric_name):
@@ -54,12 +52,10 @@ def attributes(resource):
 def agent_run(request):
     config = request.param
     task_metadata = FakeEcsTaskMetadata()
-    fake_xray = FakeXRay()
     try:
         with tempfile.TemporaryDirectory(prefix="otel-e2e-") as out:
             os.chmod(out, 0o777)  # the image runs as nonroot
-            env = {"E2E_OUT": out, "FAKE_XRAY_PORT": str(fake_xray.port),
-                   "ECS_CONTAINER_METADATA_URI_V4": task_metadata.uri_from_container}
+            env = {"E2E_OUT": out, "ECS_CONTAINER_METADATA_URI_V4": task_metadata.uri_from_container}
             with Compose("agent-ecs.yaml", env) as compose:
                 compose.up(config.service)
                 port = compose.port(config.service, 55681)
@@ -68,20 +64,15 @@ def agent_run(request):
                            resource_attrs={"cloud.availability_zone": APPLICATION_AVAILABILITY_ZONE})
                 trace = TraceBuilder(seed=40).trace(spans=1)
                 send_traces(port, [trace])
-                sink, gateway = Sink(out, "sink"), Sink(out, "gw")
+                sink, traces = Sink(out, "sink"), Sink(out, config.trace_sink)
                 wait_until(lambda: all(resource_of(sink, name) for name in (UNLABELED_GAUGE, LABELED_GAUGE)),
                            timeout_s=30)
-                if config.traces_reach_gateway:
-                    wait_until(lambda: trace.trace_id in gateway.spans_by_trace(), timeout_s=30)
-                else:
-                    wait_until(lambda: trace.trace_id in fake_xray.segments_by_trace(), timeout_s=30)
+                wait_until(lambda: trace.trace_id in traces.spans_by_trace(), timeout_s=30)
                 yield AgentRun(
                     config,
                     {name: resource_of(sink, name) for name in (UNLABELED_GAUGE, LABELED_GAUGE)},
-                    {key for rs in gateway.resource_spans() for key in attributes(rs.get("resource", {}))},
-                    fake_xray.segments_by_trace().get(trace.trace_id, []))
+                    [rs.get("resource", {}) for rs in traces.resource_spans()])
     finally:
-        fake_xray.close()
         task_metadata.close()
 
 
@@ -103,9 +94,5 @@ def test_an_availability_zone_the_application_set_is_kept(agent_run):
 
 
 def test_traces_do_not_get_the_task_availability_zone(agent_run):
-    if agent_run.config.traces_reach_gateway:
-        assert agent_run.trace_resource_attribute_keys, "no trace resource reached the gateway stand-in"
-        assert "cloud.availability_zone" not in agent_run.trace_resource_attribute_keys
-    else:
-        assert agent_run.xray_segments, "no segment reached the fake X-Ray"
-        assert FakeEcsTaskMetadata.AVAILABILITY_ZONE not in json.dumps(agent_run.xray_segments)
+    assert agent_run.trace_resources, f"no trace resource reached {agent_run.config.trace_sink}"
+    assert FakeEcsTaskMetadata.AVAILABILITY_ZONE not in json.dumps(agent_run.trace_resources)
