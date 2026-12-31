@@ -2,7 +2,7 @@
 import json
 import time
 
-from conftest import Compose, Sink, TraceBuilder, send_traces, wait_until
+from conftest import Compose, Sink, TraceBuilder, send_metrics, send_traces, wait_until
 
 DECISION_WAIT_S = 30
 BATCH = "foo-batch"
@@ -203,3 +203,49 @@ def test_self_metrics_carry_the_gateway_role(e2e_out):
             return False
 
         wait_until(role_seen, timeout_s=30)
+
+
+# The Jenkins OpenTelemetry plugin's per-label executor gauges: one series per agent label (and status, for count).
+# Labels overlap, so summing them overcounts.
+JENKINS_PER_LABEL_EXECUTOR_GAUGES = (
+    "jenkins.executor.available",
+    "jenkins.executor.busy",
+    "jenkins.executor.connecting",
+    "jenkins.executor.count",
+    "jenkins.executor.defined",
+    "jenkins.executor.idle",
+    "jenkins.executor.online",
+    "jenkins.executor.queue",
+)
+
+
+def data_points_by_metric(sink):
+    by_name = {}
+    for rm in sink.metrics():
+        for sm in rm.get("scopeMetrics", []):
+            for metric in sm.get("metrics", []):
+                data = metric.get("gauge") or metric.get("sum") or {}
+                by_name.setdefault(metric["name"], []).extend(attrs(dp) for dp in data.get("dataPoints", []))
+    return by_name
+
+
+def test_per_label_jenkins_executor_gauges_are_dropped(e2e_out):
+    per_label = [(name, 1, {"label": label}) for name in JENKINS_PER_LABEL_EXECUTOR_GAUGES
+                 for label in ("linux", "linux&&docker")]
+    per_label.append(("jenkins.executor.count", 1, {"label": "linux", "status": "busy"}))
+    kept = [
+        ("jenkins.executor.total", 6, {"status": "busy"}),  # the aggregate across all executors
+        ("jenkins.node", 3, {"status": "online"}),
+        ("foo.requests", 1, {"label": "linux"}),  # a non-Jenkins metric may carry a label attribute
+    ]
+    with Compose("gateway.yaml", {"E2E_OUT": str(e2e_out), **BASE_ENV, "TAIL_SAMPLING_BASELINE_PERCENT": "10"}) as c:
+        c.up()
+        send_metrics(c.port("gateway", 4318), "jenkins", per_label + kept)
+        sink = Sink(e2e_out, "sink")
+        # Every gauge went out in one request, so once the kept ones arrive, any per-label ones would have too.
+        wait_until(lambda: {name for name, _, _ in kept} <= set(data_points_by_metric(sink)), timeout_s=30)
+    received = data_points_by_metric(sink)
+    assert received["jenkins.executor.total"] == [{"status": "busy"}]
+    assert received["jenkins.node"] == [{"status": "online"}]
+    assert received["foo.requests"] == [{"label": "linux"}]
+    assert not set(JENKINS_PER_LABEL_EXECUTOR_GAUGES) & set(received)

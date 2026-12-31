@@ -36,6 +36,14 @@ processors:
       - key: deployment.environment.name
         value: ${env:DWOLLA_ENV}
         action: insert
+  # The Jenkins OpenTelemetry plugin reports eight executor gauges once per agent label (jenkins.executor.count, .queue,
+  # .available, .busy, .idle, .online, .connecting, and .defined), with no option to turn the label off. An executor
+  # with several labels is counted under each, so the per-label series overcount and are costly. Drop them; the
+  # aggregate jenkins.executor.total and jenkins.node carry no label and pass through.
+  filter/jenkins-executor-labels:
+    metrics:
+      datapoint:
+        - IsMatch(metric.name, "^jenkins\\.executor\\.") and attributes["label"] != nil
   metricstarttime: ${file:/etc/self-metrics/metricstarttime.yaml}
   # The next three processors only see the scraped self-metrics (see self-metrics/pipeline.yaml). They undo what the
   # round trip through the Prometheus format and scrape loses or adds, so the metrics keep the names, types, units, and
@@ -74,6 +82,7 @@ service:
         - otlp
       processors:
         - memory_limiter
+        - filter/jenkins-executor-labels
         - resource/metrics
         - batch/metrics
       exporters:
